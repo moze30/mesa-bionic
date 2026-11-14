@@ -3827,7 +3827,16 @@ wsi_wl_ahb_image_supported(const struct wsi_device *wsi,
  * AHardwareBuffer's native handle, so the client has to report the exact same
  * values in the socket header.  Mirror the compositor's inspection: the size
  * is the dma-buf's length and the modifier is UBWC-compressed only when the
- * gralloc flag is set, anything else being linear. */
+ * gralloc flag is set, anything else being linear.
+ *
+ * Not finding that flag is not a failure.  'gmsm' is the signature of the
+ * private handle Qualcomm's gralloc0 handed out; the gralloc4 handles that
+ * current devices produce carry no such word, and no non-Qualcomm gralloc
+ * ever did.  u_gralloc_fallback.c reads the same word, and without it reports
+ * a linear allocation, which is what this end has to agree with.  Treating a
+ * missing signature as an error here fails every swapchain on such a device
+ * with VK_ERROR_INVALID_EXTERNAL_HANDLE, which is what a client sees as
+ * "Failed to recreate swap chain" with no further explanation. */
 static bool
 wsi_wl_ahb_get_layout(AHardwareBuffer *ahb, uint64_t *size, uint64_t *modifier)
 {
@@ -3835,18 +3844,21 @@ wsi_wl_ahb_get_layout(AHardwareBuffer *ahb, uint64_t *size, uint64_t *modifier)
    const uint32_t qcom_magic = ('g' << 24) | ('m' << 16) | ('s' << 8) | 'm';
    struct stat statbuf;
 
-   if (!handle || handle->numFds < 1 || handle->numInts < 2)
-      return false;
-
-   if ((uint32_t)handle->data[handle->numFds] != qcom_magic)
+   if (!handle || handle->numFds < 1)
       return false;
 
    if (fstat(handle->data[0], &statbuf) < 0 || statbuf.st_size <= 0)
       return false;
 
    *size = statbuf.st_size;
-   *modifier = (handle->data[handle->numFds + 1] & 0x08000000) ?
-      DRM_FORMAT_MOD_QCOM_COMPRESSED : DRM_FORMAT_MOD_LINEAR;
+
+   if (handle->numInts >= 2 &&
+       (uint32_t)handle->data[handle->numFds] == qcom_magic)
+      *modifier = (handle->data[handle->numFds + 1] & 0x08000000) ?
+         DRM_FORMAT_MOD_QCOM_COMPRESSED : DRM_FORMAT_MOD_LINEAR;
+   else
+      *modifier = DRM_FORMAT_MOD_LINEAR;
+
    return true;
 }
 

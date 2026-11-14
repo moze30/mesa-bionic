@@ -842,6 +842,24 @@ vk_alloc_ahardware_buffer(const VkMemoryAllocateInfo *pAllocateInfo)
       format = image->ahb_format;
       usage = vk_image_usage_to_ahb_usage(image->create_flags,
                                           image->usage);
+
+      /* An exported hardware buffer is meant to be sampled by another
+       * process, and that process describes it with a pixel stride and a row
+       * count, i.e. as a linear allocation.  Qualcomm's gralloc treats the
+       * absence of any CPU-visible usage bit as licence to return a
+       * compressed (UBWC) allocation: macro-tiled, with a stride that is a
+       * macrotile pitch rather than a row pitch, and half the byte size.  A
+       * consumer that then reads height * stride * bpp bytes off the dma-buf
+       * sees an allocation far smaller than the image it was told about, and
+       * refuses it.  Asking for CPU visibility keeps the layout linear.  This
+       * matches what vk_image_usage_to_ahb_usage() already does for mutable
+       * images, where CPU_WRITE_RARELY is set for the same reason.
+       *
+       * It costs the compression, so it is a decision worth revisiting if a
+       * consumer ever learns to read the compression flag out of the handle
+       * instead of assuming linear. */
+      usage |= AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN |
+               AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN;
    } else {
       /* AHB export allocation for VkBuffer requires a valid allocationSize */
       assert(pAllocateInfo->allocationSize);
