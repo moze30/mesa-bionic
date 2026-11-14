@@ -142,7 +142,18 @@ fallback_gralloc_get_buffer_info(struct u_gralloc *gralloc,
    }
 
    out->drm_fourcc = drm_fourcc;
-   out->modifier = DRM_FORMAT_MOD_INVALID;
+   /* 没有高通私有句柄签名时按线性上报，不要留 DRM_FORMAT_MOD_INVALID。
+    *
+    * 驱动侧（freedreno 的 tu_image_init）只在这两种取值上改变默认行为：
+    * LINEAR 把 tile_mode 切成 TILE6_LINEAR，QCOM_COMPRESSED 强开 UBWC。
+    * INVALID 两条都不进，于是一路落回默认的 TILE6_3 加 UBWC，按压缩宏块
+    * 布局渲染；而合成器读不到签名只能按线性采样。写端压宏块、读端按行走，
+    * 画面就是花的，且两端在协议头里都自称 LINEAR，校验一路通过。
+    *
+    * 分配端已由 vk_android.c 的 CPU 可见 usage 位要成线性，这里如实报
+    * LINEAR，两端说的和实际排布才对得上。
+    */
+   out->modifier = DRM_FORMAT_MOD_LINEAR;
    out->num_planes = num_planes;
    out->fds[0] = hnd->handle->data[0];
    out->strides[0] = stride;
