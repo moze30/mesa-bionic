@@ -407,27 +407,43 @@ VkResult
 wsi_drm_init_ahb_implicit_sync(struct wsi_swapchain *chain, int dma_buf_fd,
                                bool have_explicit_sync)
 {
-   if (chain->image_info.explicit_sync ||
-       chain->dma_buf_semaphore != VK_NULL_HANDLE)
+   if (chain->image_info.explicit_sync)
       return VK_SUCCESS;
+
+   /* A semaphore already in place is one this function created on an earlier
+    * call for the same swapchain. Reaching here again must not leave the
+    * handover switched off: the semaphore only exists so its sync file can be
+    * given to the window system, and returning early with the flag clear is
+    * exactly how the compositor ended up sampling buffers mid-render. */
+   if (chain->dma_buf_semaphore != VK_NULL_HANDLE) {
+      chain->semaphore_as_acquire_fence = have_explicit_sync;
+      return VK_SUCCESS;
+   }
 
    if (!(chain->wsi->semaphore_export_handle_types &
          VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT))
       return VK_SUCCESS;
 
-   /* Prefer kernel dma-buf implicit sync when the buffer supports it. */
-   bool dma_buf_ok = false;
-   if (dma_buf_fd >= 0) {
-      int sync_file = -1;
-      VkResult result = wsi_dma_buf_export_sync_file(dma_buf_fd, &sync_file);
-      if (result == VK_SUCCESS) {
-         result = wsi_dma_buf_import_sync_file(dma_buf_fd, sync_file);
-         close(sync_file);
-         dma_buf_ok = result == VK_SUCCESS;
-      }
-   }
+   /* Do not rely on kernel dma-buf implicit sync for this swapchain.
+    *
+    * A successful DMA_BUF_IOCTL_EXPORT_SYNC_FILE round trip only proves the
+    * allocation accepts a sync file. It says nothing about whether the driver
+    * attaches its rendering fence to that chain. KGSL -- what Qualcomm
+    * devices run here -- accepts the flag but never implements it:
+    * TU_BO_ALLOC_IMPLICIT_SYNC appears nowhere in tu_knl_kgsl.cc, unlike
+    * tu_knl_drm_msm.cc. Probing therefore succeeds on a path where nothing is
+    * ever fenced, the explicit handover below is skipped, and the compositor
+    * samples a buffer the client is still drawing into -- visible as trails
+    * behind everything that moves.
+    *
+    * Handing the client's fence over explicitly costs one sync file per
+    * present and always describes work that actually happened, so that is
+    * what this path does whenever the window system can take a fence. The
+    * dma-buf fd is consequently not consulted at all.
+    */
+   (void) dma_buf_fd;
 
-   if (!dma_buf_ok && !have_explicit_sync)
+   if (!have_explicit_sync)
       return VK_SUCCESS;
 
    const VkExportSemaphoreCreateInfo export_info = {
@@ -444,10 +460,9 @@ wsi_drm_init_ahb_implicit_sync(struct wsi_swapchain *chain, int dma_buf_fd,
    if (result != VK_SUCCESS)
       return result;
 
-   /* Without dma-buf implicit sync the window system has to wait on the
-    * client's fence, which the backend does by exporting this semaphore as a
-    * sync file and handing it over as an acquire fence. */
-   chain->semaphore_as_acquire_fence = !dma_buf_ok;
+   /* The backend exports this semaphore as a sync file and hands it to the
+    * window system as an acquire fence. */
+   chain->semaphore_as_acquire_fence = true;
    return VK_SUCCESS;
 }
 
