@@ -3743,6 +3743,9 @@ wsi_wl_ahb_format_supported(VkFormat format)
    switch (format) {
    case VK_FORMAT_R8G8B8A8_UNORM:
    case VK_FORMAT_B8G8R8A8_UNORM:
+   case VK_FORMAT_R8G8B8A8_SRGB:
+   case VK_FORMAT_B8G8R8A8_SRGB:
+   case VK_FORMAT_A2B10G10R10_UNORM_PACK32:
       return true;
    default:
       return false;

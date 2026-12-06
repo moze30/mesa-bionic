@@ -739,6 +739,17 @@ vk_image_format_to_ahb_format(VkFormat vk_format)
 #endif
    case VK_FORMAT_B8G8R8A8_UNORM:
       return AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM;
+   /* sRGB is not an allocation format: AHardwareBuffer only has UNORM
+    * formats, and sRGB only changes how Vulkan interprets the same bytes.
+    * Exported buffers therefore use the UNORM allocation for both. */
+   case VK_FORMAT_R8G8B8A8_SRGB:
+      return AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
+   case VK_FORMAT_B8G8R8A8_SRGB:
+      return AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM;
+   case VK_FORMAT_R8G8B8_SRGB:
+      return AHARDWAREBUFFER_FORMAT_R8G8B8_UNORM;
+   case VK_FORMAT_B8G8R8_SRGB:
+      return AHARDWAREBUFFER_FORMAT_R8G8B8_UNORM;
    default:
       return 0;
    }
